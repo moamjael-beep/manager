@@ -92,7 +92,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
    ════════════════════════════════════════════════════════════════════ */
 'use strict';
 
-const GHOST_VER = 'ghost-v1.0.0 (2026-11-30)';
+// ═══ 🔧 v1.1.0 (الزام کاربر: «کلید خصوصی را زدم کار نمی‌کند» — کنسول مدیریت سرور) ═══
+//   ① فیلدهای تنظیمات: onchange → oninput — کلید با هر paste فوراً در CFG
+//     می‌نشیند (onchange فقط با blur می‌آمد و در PWA/موبایل گاهی نمی‌آمد).
+//   ② تشخیص نوع کلید زیر فیلد + دکمهٔ «🔑 تست کلید»: REST ← Auth Admin ←
+//     Realtime خصوصی، هر سه با نتیجهٔ صادقانهٔ قابل‌اقدام.
+//   ③ connect دیگر با کلید عمومی «اتصال برقرار» جعل نمی‌کند: REST با کلید
+//     عمومی هم 200-خالی می‌دهد (RLS) — تفکیک با Auth Admin؛ کلید بدون
+//     دسترسی کامل = بازگشت به تنظیمات با پیام دقیق.
+//   ④ روح: شکست کانال خصوصی دیگر بی‌صدا نیست (status/err + ضداسپم ۳۰ثانیه).
+const GHOST_VER = 'ghost-v1.1.0 (2026-11-30)';
 const GHOST_LS = 'ghost-console-cfg-v1';
 const STALE_MS = 60 * 60 * 1000;          // همان آستانهٔ net_auth_stale سرور (۱ ساعت)
 const GHOST_ID = 'ghost-owner';
@@ -173,15 +182,32 @@ async function connect() {
     CFG.secret = (CFG.secret || '').trim();
     if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(CFG.url)) { toast('⚠️ آدرس پروژه معتبر نیست (https://xxx.supabase.co)', true); return; }
     if (!CFG.secret) { toast('⚠️ کلید محرمانه را وارد کنید', true); return; }
-    G.live = false; G.admin = false; G.sb = null; spiritLeave();
+    G.live = false; G.admin = false; G.sb = null; G._chOk = false; G._chErr = ''; spiritLeave();
+    let emptyRows = false;
     try {
-        await restGet('net_groups', 'select=id&limit=1');
-        G.live = true;
-    } catch (e) { toast('⚠️ REST ناموفق: ' + e.message, true); render(); return; }
+        const rows = await restGet('net_groups', 'select=id&limit=1');
+        G.live = true; emptyRows = !rows || !rows.length;
+    } catch (e) {
+        const m = String(e.message || e);
+        if (m.indexOf('Invalid API key') >= 0)
+            toast('⚠️ کلید پذیرفته نشد (Invalid API key) — کلید درست: داشبورد ← API Keys ← sb_secret_… · جزئیات: دکمهٔ «🔑 تست کلید»', true);
+        else toast('⚠️ REST ناموفق: ' + m, true);
+        render(); return;
+    }
     try {
         await api('/auth/v1/admin/users?perPage=1');
         G.admin = true;
-    } catch (e) { G.admin = false; }
+    } catch (e) {
+        G.admin = false;
+        if (emptyRows) {
+            // 🔧 v1.1.0: REST با کلید عمومی هم 200-خالی می‌دهد (RLS) — دیگر
+            // «✅ اتصال برقرار شد» جعل نمی‌کنیم؛ صفر ردیف + رد شدن AuthAdmin
+            // یعنی کلید عمومی است، نه محرمانه
+            toast('⚠️ این کلید دسترسی کامل مالک را ندارد و همهٔ تب‌ها خالی می‌مانند — کلید درست: sb_secret_… از داشبورد · «🔑 تست کلید» دقیق می‌گوید', true);
+            render(); return;
+        }
+    }
+    if (emptyRows) toast('⚠️ دسترسی کامل است ولی صفر گروه برگشت — آدرس پروژه را با برنامهٔ اصلی مقایسه کنید', true);
     try {
         G.sb = window.supabase.createClient(CFG.url, CFG.secret, {
             auth: { persistSession: false, autoRefreshToken: false },
@@ -484,7 +510,17 @@ function spiritJoin(g) {
         const p = m && m.payload;
         if (p) { G.callLog.push('📞 ' + fmt(new Date()) + ' — ' + esc(JSON.stringify(p).slice(0, 90))); if (G.callLog.length > 40) G.callLog.shift(); if (G.tab === 'spirit') render(); }
     });
-    ch.subscribe((status) => { if (status === 'SUBSCRIBED') { /* روح track نمی‌کند — نامرئی می‌ماند */ } });
+    ch.subscribe((status, err) => {
+        if (status === 'SUBSCRIBED') { G._chOk = true; G._chErr = ''; }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            // 🔧 v1.1.0: دیگر بی‌صدا نیست — دقیقاً همان باگ معروف برنامهٔ اصلی
+            G._chOk = false; G._chErr = status + (err ? ': ' + err : '');
+            if (!G._rtToastAt || Date.now() - G._rtToastAt > 30000) {
+                G._rtToastAt = Date.now();
+                toast('⚠️ کانال خصوصی روح باز نشد (' + G._chErr.slice(0, 70) + ') — دکمهٔ «🔑 تست کلید» در ⚙ دقیق می‌گوید', true);
+            }
+        }
+    });
     G.ch = ch;
 }
 function spiritBind() { /* بعد از render: join بر اساس گروه فعال */
@@ -499,14 +535,99 @@ function settingsHtml() {
     return '<div class="card"><h3>⚙️ اتصال به سرور شما</h3>' +
         '<div class="row"><label>Project URL</label><input id="c-url" class="ltr" value="' + esc(CFG.url) + '"></div>' +
         '<div class="row"><label>کلید محرمانه (Secret / service_role)</label><input id="c-secret" class="ltr" type="password" value="' + esc(CFG.secret) + '" placeholder="sb_secret_… یا JWT service_role"></div>' +
+        '<div class="row" id="keybadge"></div>' +
         '<div class="row"><label>کلید عمومی (Publishable — اختیاری)</label><input id="c-pub" class="ltr" value="' + esc(CFG.pub) + '"></div>' +
-        '<div class="row"><button onclick="G.connect()">اتصال</button><button class="danger" onclick="G.wipe()">پاک‌کردن تنظیمات</button></div>' +
-        '<div class="hint">کلید محرمانه فقط در localStorage همین مرورگر ذخیره می‌شود و فقط به سرورِ خودتان می‌رود. مسیر دریافت: داشبورد Supabase ← ⚙ Settings ← API ← Secret keys (یا کلید service_role قدیمی). این فایل را با کسی به اشتراک نگذارید — کلید مالک همه‌چیز را می‌بیند و می‌تواند حذف کند.</div></div>';
+        '<div class="row"><button onclick="G.connect()">اتصال</button><button onclick="G.testKey()">🔑 تست کلید</button><button class="danger" onclick="G.wipe()">پاک‌کردن تنظیمات</button></div>' +
+        '<div id="keytest" class="hint"></div>' +
+        '<div class="hint">کلید محرمانه فقط در localStorage همین مرورگر ذخیره می‌شود و فقط به سرورِ خودتان می‌رود. مسیر دقیق کلید درست: داشبورد Supabase ← ⚙ Project Settings ← API Keys ← تب «Secret keys» ← کلید <b>sb_secret_…</b> (نه publishable، نه anon). اگر کلید قدیمی eyJ… کار نکرد، یعنی Legacy keys خاموش است — sb_secret بگیرید. این فایل را با کسی به اشتراک نگذارید — کلید مالک همه‌چیز را می‌بیند و می‌تواند حذف کند.</div></div>';
 }
 function bindSettings() {
-    $('c-url').onchange = (e) => { CFG.url = e.target.value; };
-    $('c-secret').onchange = (e) => { CFG.secret = e.target.value; };
-    $('c-pub').onchange = (e) => { CFG.pub = e.target.value; };
+    // 🔧 v1.1.0: oninput — با هر ضربه/paste فوراً در CFG می‌نشیند (onchange
+    // فقط با blur می‌آمد و روی برخی مرورگرها/PWA با کلیکِ دکمه نمی‌آمد —
+    // یعنی کلید واردشده اصلاً ذخیره نمی‌شد)
+    $('c-url').oninput = (e) => { CFG.url = e.target.value; };
+    $('c-secret').oninput = (e) => { CFG.secret = e.target.value; keyBadge(); };
+    $('c-pub').oninput = (e) => { CFG.pub = e.target.value; };
+    keyBadge();
+}
+
+/* ── 🔧 v1.1.0 — تشخیص نوع کلید + تست سه‌مرحله‌ای صادقانه ─────────── */
+function keyKind(k) {
+    k = (k || '').trim();
+    if (!k) return { t: 'خالی — کلید محرمانه را وارد کنید', bad: true };
+    if (k.indexOf('sb_secret_') === 0) return { t: 'sb_secret (کلید محرمانهٔ جدید — درست)', ok: true };
+    if (k.indexOf('eyJ') === 0) return { t: 'JWT قدیمی service_role — فقط وقتی Legacy keys روشن باشد کار می‌کند', warn: true };
+    if (k.indexOf('sb_publishable_') === 0 || k.indexOf('sb_anon_') === 0 || k === 'anon' || k.length < 40)
+        return { t: '⚠️ این کلید عمومی است، نه محرمانه! با آن همهٔ تب‌ها خالی می‌مانند', bad: true };
+    return { t: 'فرمت ناشناخته — کلید درست sb_secret_… از داشبورد است', warn: true };
+}
+function keyBadge() {
+    const el = $('keybadge');
+    if (!el) return;
+    const k = keyKind($('c-secret') ? $('c-secret').value : CFG.secret);
+    const cls = k.ok ? 'ok' : (k.bad ? 'bad' : 'dim');
+    el.innerHTML = '<span class="small ' + cls + '">نوع کلید: ' + esc(k.t) + '</span>';
+}
+async function testKey() {
+    CFG.url = $('c-url').value.trim().replace(/\/+$/, '');
+    CFG.secret = $('c-secret').value.trim();
+    CFG.pub = $('c-pub').value.trim();
+    cfgSave();
+    const out = $('keytest');
+    out.innerHTML = '';
+    const row = (cls, t) => { out.innerHTML += '<div class="small ' + cls + '">• ' + t + '</div>'; };
+    const kind = keyKind(CFG.secret);
+    if (kind.bad) row('bad', 'نوع کلید: ' + esc(kind.t));
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(CFG.url)) { row('bad', 'آدرس پروژه معتبر نیست (https://xxx.supabase.co)'); return; }
+    if (!CFG.secret) { row('bad', 'کلید محرمانه خالی است.'); return; }
+    row('dim', 'در حال آزمایش: REST ← Auth Admin ← Realtime خصوصی…');
+    /* ۱) REST */
+    let restOk = false, emptyRows = false;
+    try {
+        const r = await restGet('net_groups', 'select=id&limit=1');
+        restOk = true; emptyRows = !r || !r.length;
+        row('ok', 'REST: ✓ وصل شد' + (emptyRows ? ' — ولی صفر ردیف برگشت' : ''));
+    } catch (e) {
+        const m = String(e.message || e);
+        row('bad', 'REST ناموفق: ' + esc(m));
+        if (m.indexOf('Invalid API key') >= 0)
+            row('bad', 'دلیل: این کلید برای این پروژه پذیرفته نشده. کلید درست: داشبورد ← ⚙ Project Settings ← API Keys ← «Secret keys» (sb_secret_…). اگر از JWT قدیمی eyJ استفاده می‌کنید، یا اشتباه است یا Legacy خاموش شده — sb_secret بگیرید.');
+        else if (m.toLowerCase().indexOf('legacy') >= 0)
+            row('bad', 'دلیل: کلیدهای قدیمی JWT در این پروژه خاموش شده‌اند — حتماً sb_secret_… استفاده کنید.');
+        else
+            row('bad', 'دلیل: شبکه/آدرس پروژه — URL و اینترنت را چک کنید.');
+        return;
+    }
+    /* ۲) Auth Admin — تفکیک کلید کامل مالک از کلید عمومی */
+    let adminOk = false;
+    try { await api('/auth/v1/admin/users?perPage=1'); adminOk = true; row('ok', 'Auth Admin: ✓ — تب لاشه‌ها فعال'); }
+    catch (e) { row('bad', 'Auth Admin: ✗ (' + esc(String(e.message || e)) + ') — این کلید دسترسی کامل مالک را ندارد'); }
+    if (!adminOk) {
+        row('bad', 'نتیجه: با این کلید همهٔ تب‌ها خالی می‌مانند. کلید درست = sb_secret_… از داشبورد (نه publishable/anon).');
+        return;
+    }
+    if (emptyRows) row('bad', 'دسترسی کامل ولی صفر گروه؟ احتمالاً آدرس پروژه اشتباه است — همان URL برنامهٔ اصلی را بگذارید.');
+    /* ۳) Realtime خصوصی — همان مسیر نظارت زندهٔ روح */
+    row('dim', 'Realtime: باز کردن کانال خصوصی آزمایشی…');
+    let sb2 = null;
+    try {
+        sb2 = window.supabase.createClient(CFG.url, CFG.secret, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 2 } } });
+        const ch = sb2.channel('net-group-__probe__', { config: { private: true } });
+        const st = await new Promise(function (res) {
+            const t = setTimeout(() => res('TIMED_OUT'), 6000);
+            ch.subscribe((status, err) => {
+                if (status === 'SUBSCRIBED') { clearTimeout(t); res('SUBSCRIBED'); }
+                else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { clearTimeout(t); res(status + (err ? ': ' + err : '')); }
+            });
+        });
+        try { await sb2.removeChannel(ch); } catch (e2) {}
+        if (st === 'SUBSCRIBED') row('ok', 'Realtime: ✓ کانال خصوصی باز شد — نظارت زندهٔ روح آماده است');
+        else {
+            row('bad', 'Realtime: ✗ (' + esc(st) + ')');
+            row('bad', 'دلیل: کانال خصوصی با این کلید باز نشد. اگر REST و Auth Admin سبز بودند: کلید قدیمی service_role (eyJ…) را هم امتحان کنید (سرویس Realtime بعضی پروژه‌ها sb_secret را نمی‌پذیرد)؛ کلید داشبورد Realtime → Settings ← «Private channels» هم روشن باشد.');
+        }
+    } catch (e3) { row('bad', 'Realtime: ✗ (' + esc(String(e3.message || e3)) + ')'); }
+    finally { try { if (sb2) sb2.realtime.disconnect(); } catch (e4) {} }
 }
 
 /* ── عملیات ────────────────────────────────────────────────────────── */
@@ -586,7 +707,7 @@ setInterval(async () => {
 /* ── بوت ───────────────────────────────────────────────────────────── */
 window.GHOST = {
     VER: GHOST_VER, state: G, CFG,
-    connect, refresh: refreshAllBtn, render,
+    connect, testKey, refresh: refreshAllBtn, render,
     go: (t) => { if (t !== 'spirit') spiritLeave(); G.tab = t; G._chCode = null; render(); if (t === 'chat' || t === 'tasks') refreshTab(); },
     pick: pickGroup, openChat, openTasks, openSpirit,
     settings: () => { spiritLeave(); G.live = false; render(); },
