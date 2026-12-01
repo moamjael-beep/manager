@@ -98,6 +98,9 @@
             delGroup, renameGroup, reassign, delMsg, delTask, delEvent, unbind, delUser, wipe, settings }
   ```
 - لایهٔ دسترسی: `api(path)` → `restGet/restDel/restIns/restPatch` + `adminUsers/adminDeleteUser`. همهٔ خطاها به toast می‌روند.
+- ⚠️ قاعدهٔ v1.4.0: ستون url/img در net_messages «مسیر استورج» است نه URL — هر نمایشی باید با POST /storage/v1/object/sign/<باکت>/<مسیر> (کلید مالک) امضا شود؛ URL امضاشده کش می‌شود و هنگام پخش رسانه، refresh/render باید نگه داشته شود.
+- ⚠️ قاعدهٔ v1.3.0: کلید محرمانهٔ sb_secret از مرورگر هرگز ممکن نیست (مسدودسازی پلتفرمی با User-Agent) — از مرورگر فقط Legacy eyJ service_role (تا اوایل ۲۰۲۷) یا پراکسی Edge Function (SB_SECRET در env تابع، فراخوانی با publishable + توکن مشترک) استفاده می‌شود؛ کنسول باید هر دو خطا را با راهنمای همین دو مسیر نشان دهد.
+- ⚠️ قاعدهٔ v1.2.0: هندلرهای inline با `G.xxx()` صدازده می‌شوند؛ چون `const G` (state) در scope زبانی `window.GHOST` را می‌پوشاند، پس از صادرات حتماً `Object.assign(G, window.GHOST)` اجرا می‌شود — هر اکشن تازه باید در همین صادرات بیاید وگرنه دکمه‌اش بی‌صدا می‌مرد.
 - افزودن تب جدید: شیء `tabs` در `render()` + تابع `xxxHtml()` + نرخ رفرش در `setInterval` + اکشن‌ها در `window.GHOST`.
 - حالت سراسری در `G`: داده‌ها، نگاشت‌های استنتاجی (`byId`, `membersOf`, `accountsById`)، گروه فعال، کانال، presence.
 
@@ -117,3 +120,7 @@
 |---|---|---|
 | ghost-v1.0.0 | 2026-11-30 | نسخهٔ نخست: ۶ تب، نظارت کامل، لاشه‌ها، واگذاری مالکیت، روح نامرئی + ارسال |
 | ghost-v1.1.0 | 2026-11-30 | درمان «کلید خصوصی را زدم کار نمی‌کند»: oninput فوری در فیلدها (change با blur می‌آمد و در PWA گاهی نمی‌آمد)، تشخیص نوع کلید، 🔑 تست کلید سه‌مرحله‌ای، تفکیک کلید عمومی از محرمانه با Auth Admin، گزارش صادقانهٔ شکست کانال روح |
+| ghost-v1.1.1 | 2026-11-30 | رفع دنبالهٔ v1.1.0: در مسیر کلید ناقص G.live=false قبل از render — کاربر به فرم تنظیمات برمی‌گردد، نه تب‌های خالی («برنامه خراب است») |
+| ghost-v1.2.0 | 2026-11-30 | ریشهٔ واقعی خرابی منیجر: پوشاندگی lexical — const G (state) جلوی window.GHOST در هندلرهای inline؛ هر کلیک TypeError می‌داد و هیچ دکمه‌ای کار نمی‌کرد. رفع با Object.assign(G, window.GHOST)؛ تأییدشده با کلیک واقعی در مرورگر headless |
+| ghost-v1.3.0 | 2026-11-30 | کشف حقیقت پلتفرم با اسکرین‌شات کاربر: کلید sb_secret حتی معتبر هم از هر مرورگری مسدود است (چک User-Agent، سند رسمی). تشخیص دقیق خطای «Forbidden use of secret API key in browser» در testKey/connect + راهنمای فوری (eyJ service_role از تب Legacy API keys — بازنشسته شدن اوایل ۲۰۲۷) + راه دائمی (پراکسی Edge Function) + اصلاح hint فرم |
+| ghost-v1.4.0 | 2026-11-30 | رسانهٔ چت درجا: ستون url فقط مسیر استورج است (v286+، باکت خصوصی net-chat) — امضای یک‌ساعته با object/sign + کش per-path؛ نمایش عکس با <img>، پخش درجای صوت/ویدیو با <audio>/<video>، فایل با لینک امضاشده + حجم؛ توقف refresh خودکار هنگام پخش تا قطع نشود؛ تشخیص kind + پسوند |

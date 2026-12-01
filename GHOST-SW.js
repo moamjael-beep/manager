@@ -1,6 +1,6 @@
-/* GHOST-SW.js — Service Worker کنسول روح (مستقل) — ghost-v1.1.0 */
+/* GHOST-SW.js — Service Worker کنسول روح (مستقل) — ghost-v1.4.0 */
 'use strict';
-const CACHE = 'ghost-console-v1.1.0';   // 🔧 v1.1.0: هماهنگ با GHOST_VER
+const CACHE = 'ghost-console-v1.4.0';   // 🔧 v1.4.0: هماهنگ با GHOST_VER   // 🔧 v1.3.0: هماهنگ با GHOST_VER   // 🔧 v1.2.0: هماهنگ با GHOST_VER   // 🔧 v1.1.1: هماهنگ با GHOST_VER   // 🔧 v1.1.0: هماهنگ با GHOST_VER
 const PRE = [
   './GHOST-CONSOLE.html',
   './GHOST-MANIFEST.json',

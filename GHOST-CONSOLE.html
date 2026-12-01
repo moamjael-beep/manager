@@ -48,7 +48,8 @@ input,select,textarea{background:#0e1520;border:1px solid var(--line);color:var(
 .mh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .mh b{color:var(--acc)}
 .mb{word-break:break-word;white-space:pre-wrap}
-.chatimg{max-width:100%;height:auto;border-radius:8px;display:block}
+.chatimg{max-width:100%;height:auto;border-radius:8px;display:block;cursor:zoom-in}
+.chatmedia{width:100%;max-width:420px;border-radius:8px;display:block;margin-top:4px}
 .kind{background:#1b2740;border-radius:6px;padding:1px 7px;font-size:.78em;color:var(--warn)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .chip{background:#10202a;border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:.85em}
@@ -101,7 +102,21 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 //     عمومی هم 200-خالی می‌دهد (RLS) — تفکیک با Auth Admin؛ کلید بدون
 //     دسترسی کامل = بازگشت به تنظیمات با پیام دقیق.
 //   ④ روح: شکست کانال خصوصی دیگر بی‌صدا نیست (status/err + ضداسپم ۳۰ثانیه).
-const GHOST_VER = 'ghost-v1.1.0 (2026-11-30)';
+//   ⑤ v1.1.1: در مسیر «کلید ناقص»، G.live=false قبل از render — وگرنه کاربر
+//     به‌جای فرم تنظیمات، تب‌های خالی می‌دید (احساس «برنامه خراب است»).
+//   ⑥ v1.2.0: ریشهٔ واقعی خرابی — const G (state) در scope زبانی window.GHOST
+//     را می‌پوشاند و همهٔ onclick ها (اتصال، تست کلید، تب‌ها، عملیات) با
+//     TypeError می‌مردند؛ Object.assign(G, window.GHOST) همه را زنده کرد.
+//   ⑦ v1.3.0: «Forbidden use of secret API key in browser» — پلتفرم sb_secret
+//     را از هر مرورگری مسدود می‌کند (سند رسمی: چک User-Agent). تشخیص دقیق این
+//     خطا در testKey/connect با راهنمای دو مسیره: فوری = eyJ service_role از
+//     تب Legacy API keys؛ دائمی = پراکسی Edge Function (GHOST-EDGE-PROXY.md).
+//   ⑧ v1.4.0: رسانهٔ چت درجا — url در DB فقط «مسیر استورج» است (v286+، باکت
+//     خصوصی net-chat)؛ کنسول با object/sign امضای یک‌ساعته می‌سازد (کش تا
+//     ۵ دقیقه مانده به انقضا) و عکس را نشان می‌دهد، صوت/ویدیو را درجا پخش
+//     می‌کند و فایل را با لینک امضاشده می‌دهد؛ هنگام پخش، refresh خودکار
+//     متوقف می‌شود تا پخش قطع نشود. تشخیص نوع: kind + پسوند (fallback).
+const GHOST_VER = 'ghost-v1.4.0 (2026-11-30)';
 const GHOST_LS = 'ghost-console-cfg-v1';
 const STALE_MS = 60 * 60 * 1000;          // همان آستانهٔ net_auth_stale سرور (۱ ساعت)
 const GHOST_ID = 'ghost-owner';
@@ -189,8 +204,11 @@ async function connect() {
         G.live = true; emptyRows = !rows || !rows.length;
     } catch (e) {
         const m = String(e.message || e);
-        if (m.indexOf('Invalid API key') >= 0)
-            toast('⚠️ کلید پذیرفته نشد (Invalid API key) — کلید درست: داشبورد ← API Keys ← sb_secret_… · جزئیات: دکمهٔ «🔑 تست کلید»', true);
+        if (m.indexOf('secret API key') >= 0)
+            // 🔧 v1.3.0: کلید sb_secret معتبر است ولی پلتفرم آن را از مرورگر مسدود می‌کند
+            toast('⚠️ کلید sb_secret معتبر است ولی پلتفرم آن را از مرورگر مسدود می‌کند — راه فوری: داشبورد ← API Keys ← تب «Legacy API keys» ← کلید eyJ service_role را در همین فیلد بگذارید', true);
+        else if (m.indexOf('Invalid API key') >= 0)
+            toast('⚠️ کلید پذیرفته نشد (Invalid API key) — جزئیات: دکمهٔ «🔑 تست کلید»', true);
         else toast('⚠️ REST ناموفق: ' + m, true);
         render(); return;
     }
@@ -203,6 +221,10 @@ async function connect() {
             // 🔧 v1.1.0: REST با کلید عمومی هم 200-خالی می‌دهد (RLS) — دیگر
             // «✅ اتصال برقرار شد» جعل نمی‌کنیم؛ صفر ردیف + رد شدن AuthAdmin
             // یعنی کلید عمومی است، نه محرمانه
+            // 🔧 v1.1.1: G.live=false قبل از render — وگرنه probe آن را true
+            // گذاشته بود و کاربر به‌جای فرم تنظیمات، تب‌های خالی می‌دید
+            // (همان «برنامه خراب است، هیچ کلیدی کار نمی‌کند»)
+            G.live = false;
             toast('⚠️ این کلید دسترسی کامل مالک را ندارد و همهٔ تب‌ها خالی می‌مانند — کلید درست: sb_secret_… از داشبورد · «🔑 تست کلید» دقیق می‌گوید', true);
             render(); return;
         }
@@ -255,10 +277,12 @@ async function loadTasks() {
 async function loadMsgs() {
     if (!G.activeGroup) { G.msgs = []; return; }
     G.msgs = (await restGet('net_messages', 'select=*&order=created_at.desc&limit=300&group_id=eq.' + G.activeGroup.id)).reverse() || [];
+    resolveMedia(); // 🔧 v1.4.0: امضای پیوست‌ها (بعد از امضا خودش render می‌کند)
 }
 
 async function refreshTab() {
     if (!G.live) return;
+    if (mediaPlaying()) return; // 🔧 v1.4.0: صوت/ویدیوی چت در حال پخش است — قطع نشود
     try {
         if (G.tab === 'groups') await refreshAll();
         else if (G.tab === 'chat') { await Promise.all([refreshAll(), loadMsgs()]); }
@@ -337,10 +361,73 @@ function pickGroup(id) {
 /* ── تب چت‌ها ───────────────────────────────────────────────────────── */
 const KIND_ICON = { text: '', image: '🖼', file: '📎', voice: '🎙', record: '🎙', video: '🎬', group: 'ℹ️', section: 'ℹ️', subgroup: 'ℹ️', del: 'ℹ️' };
 function kindBadge(k) { return k && k !== 'text' ? '<span class="kind">' + (KIND_ICON[k] || '·') + ' ' + esc(k) + '</span>' : ''; }
+/* ── 🔧 v1.4.0 — رسانهٔ چت: url فقط «مسیر استورج» است (v286+ برنامهٔ اصلی،
+   باکت خصوصی net-chat) → با object/sign امضای یک‌ساعته می‌شود؛ عکس درجا دیده،
+   صوت/ویدیو درجا پخش، فایل با لینک امضاشده باز می‌شود. ── */
+const MEDIA_BUCKET = 'net-chat';
+const MIMG = /\.(jpe?g|png|gif|webp|bmp|svg)(\?|$)/i,
+      MAUD = /\.(m4a|mp3|wav|ogg|oga|opus|aac|amr|flac|weba)(\?|$)/i,
+      MVID = /\.(mp4|webm|mov|m4v|mkv|3gp)(\?|$)/i;
+function mkind(m) {
+    const u = m.url || m.img || '';
+    if (m.kind === 'image' || MIMG.test(u)) return 'image';
+    if (m.kind === 'voice' || m.kind === 'record' || MAUD.test(u)) return 'audio';
+    if (m.kind === 'video' || MVID.test(u)) return 'video';
+    if (u && m.kind !== 'text') return 'file';
+    return 'text';
+}
+function mediaFull(u) { return /^https?:\/\//i.test(u) ? u : ''; }
+function mediaPlaying() {
+    return [...document.querySelectorAll('.chatlist audio, .chatlist video')].some((a) => !a.paused && !a.ended && a.currentTime > 0);
+}
+async function signMedia(path) {
+    G._sign = G._sign || {};
+    const key = MEDIA_BUCKET + '/' + path;
+    const c = G._sign[key];
+    if (c && c.exp - Date.now() > 300000) return c.url;
+    const r = await api('/storage/v1/object/sign/' + MEDIA_BUCKET + '/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 3600 }) });
+    if (!r || !r.signedURL) throw new Error('پاسخ امضا بدون signedURL');
+    const url = CFG.url + '/storage/v1' + r.signedURL;
+    G._sign[key] = { url: url, exp: Date.now() + 3600000 };
+    return url;
+}
+async function resolveMedia() {
+    if (!G.activeGroup) return;
+    let fresh = false;
+    await Promise.all(G.msgs.map(async (m) => {
+        const u = m.url || m.img || '';
+        if (!u || mediaFull(u)) return;
+        try { const x = await signMedia(u); if (m._s !== x) { m._s = x; fresh = true; } m._sErr = ''; }
+        catch (e) { m._sErr = String(e.message || e); }
+    }));
+    // بعد از امضای تازه فقط وقتی render کن که چیزی در حال پخش نیست (پخش قطع نشود)
+    if (fresh && G.tab === 'chat' && !mediaPlaying()) render();
+}
 function msgBody(m) {
     if (m.deleted) return '<i class="dim">حذف‌شده</i>';
-    if (m.kind === 'image' && m.url) return '<img class="chatimg" src="' + esc(m.url) + '" alt="">' + (m.text ? '<div>' + esc(m.text) + '</div>' : '');
-    if ((m.kind === 'file' || m.kind === 'voice' || m.kind === 'video' || m.kind === 'record') && m.url) return '<a class="ltr" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + (KIND_ICON[m.kind] || '📎') + ' ' + esc(m.fname || m.url) + '</a>' + (m.text ? '<div>' + esc(m.text) + '</div>' : '');
+    const u = m.url || m.img || '';
+    if (!u) return esc(m.text || '');
+    const k = mkind(m);
+    const cap = m.text ? '<div>' + esc(m.text) + '</div>' : '';
+    const src = mediaFull(u) || m._s || '';
+    const wait = (ic) => '<span class="small dim">' + ic + ' ' + esc(m.fname || u) + (m._sErr ? ' — امضا نشد: ' + esc(m._sErr) : ' …') + '</span>';
+    if (k === 'image') {
+        if (!src) return wait('🖼') + cap;
+        return '<a href="' + esc(src) + '" target="_blank" rel="noopener"><img class="chatimg" src="' + esc(src) + '" alt="تصویر چت" loading="lazy"></a>' + cap;
+    }
+    if (k === 'audio') {
+        if (!src) return wait('🎙') + cap;
+        return '<audio class="chatmedia" controls preload="metadata" src="' + esc(src) + '"></audio>' + cap;
+    }
+    if (k === 'video') {
+        if (!src) return wait('🎬') + cap;
+        return '<video class="chatmedia" controls preload="metadata" src="' + esc(src) + '"></video>' + cap;
+    }
+    if (k === 'file') {
+        if (!src) return wait('📎') + cap;
+        const sz = m.fsize ? ' — ' + toFa(Math.max(1, Math.round(m.fsize / 1024))) + ' کیلوبایت' : '';
+        return '<a class="ltr" href="' + esc(src) + '" target="_blank" rel="noopener">' + (KIND_ICON[m.kind] || '📎') + ' ' + esc(m.fname || u) + '</a><span class="small dim">' + sz + '</span>' + cap;
+    }
     return esc(m.text || '');
 }
 function chatHtml() {
@@ -539,7 +626,7 @@ function settingsHtml() {
         '<div class="row"><label>کلید عمومی (Publishable — اختیاری)</label><input id="c-pub" class="ltr" value="' + esc(CFG.pub) + '"></div>' +
         '<div class="row"><button onclick="G.connect()">اتصال</button><button onclick="G.testKey()">🔑 تست کلید</button><button class="danger" onclick="G.wipe()">پاک‌کردن تنظیمات</button></div>' +
         '<div id="keytest" class="hint"></div>' +
-        '<div class="hint">کلید محرمانه فقط در localStorage همین مرورگر ذخیره می‌شود و فقط به سرورِ خودتان می‌رود. مسیر دقیق کلید درست: داشبورد Supabase ← ⚙ Project Settings ← API Keys ← تب «Secret keys» ← کلید <b>sb_secret_…</b> (نه publishable، نه anon). اگر کلید قدیمی eyJ… کار نکرد، یعنی Legacy keys خاموش است — sb_secret بگیرید. این فایل را با کسی به اشتراک نگذارید — کلید مالک همه‌چیز را می‌بیند و می‌تواند حذف کند.</div></div>';
+        '<div class="hint">کلید محرمانه فقط در localStorage همین مرورگر ذخیره می‌شود و فقط به سرورِ خودتان می‌رود. 🔑 از داخل مرورگر فقط کلید قدیمی <b>eyJ… (service_role)</b> کار می‌کند: داشبورد Supabase ← ⚙ Project Settings ← API Keys ← تب «Legacy API keys» (اگر خاموش است Enable کنید) ← Copy کلید eyJ service_role. کلید جدید <b>sb_secret_…</b> حتی اگر درست باشد از مرورگر مسدود می‌شود (سیاست پلتفرم — فقط از سرور). این فایل را با کسی به اشتراک نگذارید — کلید مالک همه‌چیز را می‌بیند و می‌تواند حذف کند.</div></div>';
 }
 function bindSettings() {
     // 🔧 v1.1.0: oninput — با هر ضربه/paste فوراً در CFG می‌نشیند (onchange
@@ -590,10 +677,20 @@ async function testKey() {
     } catch (e) {
         const m = String(e.message || e);
         row('bad', 'REST ناموفق: ' + esc(m));
+        /* 🔧 v1.3.0: «Forbidden use of secret API key in browser» یعنی کلید معتبر
+           است ولی پلتفرم sb_secret را از هر مرورگری مسدود می‌کند (چک User-Agent
+           طبق سند رسمی Supabase). از مرورگر فقط eyJ service_role (Legacy فعال) ممکن است. */
+        if (m.indexOf('secret API key') >= 0) {
+            row('ok', 'REST: کلید sb_secret شما معتبر است ✓ — کلید غلط می‌داد «Invalid API key»');
+            row('bad', 'اما پلتفرم Supabase استفادهٔ کلید محرمانه را از داخل هر مرورگری مسدود می‌کند (سیاست امنیتی پلتفرم؛ sb_secret معادل service_role است و RLS را دور می‌زند — فقط از سرور مجاز است).');
+            row('dim', 'راه فوری: داشبورد ← ⚙ Project Settings ← API Keys ← تب «Legacy API keys» ← اگر خاموش است Enable کنید ← کلید eyJ با نقش service_role را کپی کنید و در همین فیلد بگذارید ← دوباره «🔑 تست کلید». (این کلید از مرورگر کار می‌کند؛ بازنشسته شدن: اوایل ۲۰۲۷)');
+            row('dim', 'راه دائمی: پراکسی Edge Function محرمانه — فایل آمادهٔ GHOST-EDGE-PROXY.md کنار همین فایل است؛ بگویید تا حالت پراکسی را در کنسول فعال کنم.');
+            return;
+        }
         if (m.indexOf('Invalid API key') >= 0)
-            row('bad', 'دلیل: این کلید برای این پروژه پذیرفته نشده. کلید درست: داشبورد ← ⚙ Project Settings ← API Keys ← «Secret keys» (sb_secret_…). اگر از JWT قدیمی eyJ استفاده می‌کنید، یا اشتباه است یا Legacy خاموش شده — sb_secret بگیرید.');
+            row('bad', 'دلیل: این کلید برای این پروژه پذیرفته نشده. از مرورگر فقط eyJ قدیمی (service_role) ممکن است؛ sb_secret حتی وقتی درست است از مرورگر «Forbidden use of secret API key in browser» می‌دهد.');
         else if (m.toLowerCase().indexOf('legacy') >= 0)
-            row('bad', 'دلیل: کلیدهای قدیمی JWT در این پروژه خاموش شده‌اند — حتماً sb_secret_… استفاده کنید.');
+            row('bad', 'دلیل: کلیدهای قدیمی JWT در این پروژه خاموش شده‌اند — داشبورد ← API Keys ← تب «Legacy API keys» ← Enable کنید (از مرورگر sb_secret هم ممکن نیست).');
         else
             row('bad', 'دلیل: شبکه/آدرس پروژه — URL و اینترنت را چک کنید.');
         return;
@@ -713,6 +810,13 @@ window.GHOST = {
     settings: () => { spiritLeave(); G.live = false; render(); },
     sendGhost, delGroup, renameGroup, reassign, delMsg, delTask, delEvent, unbind, delUser, wipe
 };
+/* 🔧 v1.2.0 — ریشهٔ واقعی «برنامهٔ منیجر خراب است، هیچ کلیدی کار نمی‌کند»:
+   هندلرهای inline دکمه‌ها «G.xxx()» را صدا می‌زنند ولی const G (شیء state)
+   در scope زبانی، window.GHOST را می‌پوشاند → هر کلیک TypeError می‌داد و
+   هیچ دکمه‌ای — حتی «اتصال» و «🔑 تست کلید» — کار نمی‌کرد. با همین یک خط،
+   همهٔ اکشن‌های صادرشده روی خود state هم می‌نشینند و کلیک‌ها واقعاً اجرا
+   می‌شوند (در مرورگر headless تأیید شد). */
+Object.assign(G, window.GHOST);
 window.addEventListener('DOMContentLoaded', async () => {
     render();
     if (CFG.secret && location.protocol.indexOf('http') === 0) connect();
